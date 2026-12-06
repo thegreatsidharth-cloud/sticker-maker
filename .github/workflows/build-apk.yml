@@ -1,0 +1,45 @@
+name: Build Android APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Organize project files
+        run: |
+          mkdir -p _build/app/src/main/java/com/yourname/stickermaker
+          cp "$(find . -maxdepth 25 -name 'settings.gradle.kts' -not -path './_build/*' | head -n 1)" _build/settings.gradle.kts
+          cp "$(find . -maxdepth 25 -name 'gradle.properties' -not -path './_build/*' | head -n 1)" _build/gradle.properties
+          cp "$(find . -maxdepth 25 -name 'AndroidManifest.xml' -not -path './_build/*' | head -n 1)" _build/app/src/main/AndroidManifest.xml
+          cp "$(find . -maxdepth 25 -name 'StickerRepository.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerRepository.kt
+          cp "$(find . -maxdepth 25 -name 'StickerProcessor.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerProcessor.kt
+          cp "$(find . -maxdepth 25 -name 'StickerContentProvider.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerContentProvider.kt
+          cp "$(find . -maxdepth 25 -name 'MainActivity.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/MainActivity.kt
+
+          for f in $(find . -maxdepth 25 -name 'build.gradle.kts' -not -path './_build/*'); do
+            if grep -q "compileSdk" "$f"; then
+              cp "$f" _build/app/build.gradle.kts
+            else
+              cp "$f" _build/build.gradle.kts
+            fi
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: _build
+        run: gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticker-maker-apk
+          path: _build/app/build/outputs/apk/debug/app-debug.apk
