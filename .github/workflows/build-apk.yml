@@ -5,41 +5,442 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Organize project files
+      - name: Generate Project Files
         run: |
           mkdir -p _build/app/src/main/java/com/yourname/stickermaker
-          cp "$(find . -maxdepth 25 -name 'settings.gradle.kts' -not -path './_build/*' | head -n 1)" _build/settings.gradle.kts
-          cp "$(find . -maxdepth 25 -name 'gradle.properties' -not -path './_build/*' | head -n 1)" _build/gradle.properties
-          cp "$(find . -maxdepth 25 -name 'AndroidManifest.xml' -not -path './_build/*' | head -n 1)" _build/app/src/main/AndroidManifest.xml
-          cp "$(find . -maxdepth 25 -name 'StickerRepository.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerRepository.kt
-          cp "$(find . -maxdepth 25 -name 'StickerProcessor.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerProcessor.kt
-          cp "$(find . -maxdepth 25 -name 'StickerContentProvider.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/StickerContentProvider.kt
-          cp "$(find . -maxdepth 25 -name 'MainActivity.kt' -not -path './_build/*' | head -n 1)" _build/app/src/main/java/com/yourname/stickermaker/MainActivity.kt
 
-          for f in $(find . -maxdepth 25 -name 'build.gradle.kts' -not -path './_build/*'); do
-            if grep -q "compileSdk" "$f"; then
-              cp "$f" _build/app/build.gradle.kts
-            else
-              cp "$f" _build/build.gradle.kts
-            fi
-          done
+          cat << 'EOF' > _build/settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "StickerMaker"
+          include(":app")
+          EOF
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+          cat << 'EOF' > _build/build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          EOF
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          cat << 'EOF' > _build/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
 
-      - name: Build Debug APK
-        working-directory: _build
-        run: gradle assembleDebug
+          cat << 'EOF' > _build/app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sticker-maker-apk
-          path: _build/app/build/outputs/apk/debug/app-debug.apk
+          android {
+              namespace = "com.yourname.stickermaker"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.yourname.stickermaker"
+                  minSdk = 24
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+
+                  val authority = "$applicationId.stickercontentprovider"
+                  manifestPlaceholders["contentProviderAuthority"] = authority
+                  buildConfigField("String", "CONTENT_PROVIDER_AUTHORITY", "\"$authority\"")
+              }
+
+              buildFeatures {
+                  compose = true
+                  buildConfig = true
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.activity:activity-compose:1.9.3")
+              implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+              implementation("io.coil-kt:coil-compose:2.7.0")
+              implementation("com.google.code.gson:gson:2.11.0")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+          }
+          EOF
+
+          cat << 'EOF' > _build/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.whatsapp.w4b" />
+              </queries>
+              <application
+                  android:allowBackup="true"
+                  android:label="Sticker Maker"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <meta-data
+                      android:name="com.google.mlkit.vision.DEPENDENCIES"
+                      android:value="subject_segment" />
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider
+                      android:name=".StickerContentProvider"
+                      android:authorities="${contentProviderAuthority}"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:readPermission="com.whatsapp.sticker.READ" />
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > _build/app/src/main/java/com/yourname/stickermaker/StickerRepository.kt
+          package com.yourname.stickermaker
+
+          import android.content.Context
+          import com.google.gson.Gson
+          import com.google.gson.reflect.TypeToken
+          import java.io.File
+          import java.util.UUID
+
+          data class StickerItem(
+              val imageFileName: String,
+              val emojis: List<String> = listOf("😀"),
+              val accessibilityText: String = "Custom sticker"
+          )
+
+          data class StickerPack(
+              val identifier: String,
+              val name: String,
+              val publisher: String,
+              val trayImageFile: String = "tray.png",
+              var imageDataVersion: Int = 1,
+              val stickers: MutableList<StickerItem> = mutableListOf()
+          )
+
+          class StickerRepository(private val context: Context) {
+              private val gson = Gson()
+              private val metaFile = File(context.filesDir, "packs.json")
+
+              fun getPackDir(packId: String): File =
+                  File(context.filesDir, "stickers/$packId").apply { mkdirs() }
+
+              fun getStickerFile(packId: String, fileName: String): File =
+                  File(getPackDir(packId), fileName)
+
+              fun loadPacks(): MutableList<StickerPack> {
+                  if (!metaFile.exists()) return mutableListOf()
+                  val type = object : TypeToken<MutableList<StickerPack>>() {}.type
+                  return gson.fromJson(metaFile.readText(), type) ?: mutableListOf()
+              }
+
+              fun savePacks(packs: List<StickerPack>) {
+                  metaFile.writeText(gson.toJson(packs))
+              }
+
+              fun createPack(name: String, publisher: String): StickerPack {
+                  val packs = loadPacks()
+                  val pack = StickerPack(
+                      identifier = "pack_${UUID.randomUUID().toString().take(8)}",
+                      name = name.trim().ifBlank { "My Stickers" },
+                      publisher = publisher.trim().ifBlank { "Sticker Maker" }
+                  )
+                  packs.add(0, pack)
+                  savePacks(packs)
+                  return pack
+              }
+
+              fun addStickerToPack(packId: String, fileName: String) {
+                  val packs = loadPacks()
+                  val pack = packs.find { it.identifier == packId } ?: return
+                  pack.stickers.add(StickerItem(imageFileName = fileName))
+                  pack.imageDataVersion += 1
+                  savePacks(packs)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > _build/app/src/main/java/com/yourname/stickermaker/StickerProcessor.kt
+          package com.yourname.stickermaker
+
+          import android.content.Context
+          import android.graphics.*
+          import android.net.Uri
+          import android.os.Build
+          import com.google.mlkit.vision.common.InputImage
+          import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+          import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.tasks.await
+          import kotlinx.coroutines.withContext
+          import java.io.ByteArrayOutputStream
+          import java.io.File
+          import java.io.FileOutputStream
+
+          class StickerProcessor(private val context: Context) {
+              private val segmenter = SubjectSegmentation.getClient(
+                  SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+              )
+
+              suspend fun loadBitmapFromUri(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+                  context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+              }
+
+              suspend fun removeBackground(source: Bitmap): Bitmap = withContext(Dispatchers.Default) {
+                  val image = InputImage.fromBitmap(source, 0)
+                  segmenter.process(image).await().foregroundBitmap ?: source
+              }
+
+              fun renderStickerBitmap(source: Bitmap, caption: String): Bitmap {
+                  val canvasBitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                  val canvas = Canvas(canvasBitmap)
+                  val scale = minOf(480f / source.width, 480f / source.height)
+                  val w = (source.width * scale).toInt().coerceAtLeast(1)
+                  val h = (source.height * scale).toInt().coerceAtLeast(1)
+                  val resized = Bitmap.createScaledBitmap(source, w, h, true)
+                  canvas.drawBitmap(resized, (512 - w) / 2f, (512 - h) / 2f, null)
+
+                  if (caption.isNotBlank()) {
+                      val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                          color = Color.BLACK
+                          textSize = 54f
+                          typeface = Typeface.DEFAULT_BOLD
+                          textAlign = Paint.Align.CENTER
+                          style = Paint.Style.STROKE
+                          strokeWidth = 10f
+                      }
+                      val fill = Paint(stroke).apply {
+                          color = Color.WHITE
+                          style = Paint.Style.FILL
+                      }
+                      canvas.drawText(caption.take(24), 256f, 472f, stroke)
+                      canvas.drawText(caption.take(24), 256f, 472f, fill)
+                  }
+                  return canvasBitmap
+              }
+
+              fun saveWebPSticker(bitmap512: Bitmap, outputFile: File) {
+                  val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      Bitmap.CompressFormat.WEBP_LOSSY
+                  } else {
+                      @Suppress("DEPRECATION")
+                      Bitmap.CompressFormat.WEBP
+                  }
+                  var quality = 90
+                  val out = ByteArrayOutputStream()
+                  do {
+                      out.reset()
+                      bitmap512.compress(format, quality, out)
+                      quality -= 10
+                  } while (out.size() > 98_000 && quality > 10)
+                  FileOutputStream(outputFile).use { it.write(out.toByteArray()) }
+              }
+
+              fun saveTrayIcon(bitmap512: Bitmap, outputFile: File) {
+                  val tray = Bitmap.createScaledBitmap(bitmap512, 96, 96, true)
+                  FileOutputStream(outputFile).use { tray.compress(Bitmap.CompressFormat.PNG, 90, it) }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > _build/app/src/main/java/com/yourname/stickermaker/StickerContentProvider.kt
+          package com.yourname.stickermaker
+
+          import android.content.ContentProvider
+          import android.content.ContentValues
+          import android.content.UriMatcher
+          import android.content.res.AssetFileDescriptor
+          import android.database.Cursor
+          import android.database.MatrixCursor
+          import android.net.Uri
+          import android.os.ParcelFileDescriptor
+
+          class StickerContentProvider : ContentProvider() {
+              companion object {
+                  private const val METADATA = "metadata"
+                  private const val STICKERS = "stickers"
+                  private const val STICKERS_ASSET = "stickers_asset"
+                  private const val CODE_METADATA = 1
+                  private const val CODE_METADATA_SINGLE = 2
+                  private const val CODE_STICKERS = 3
+                  private const val CODE_ASSET = 4
+
+                  private val PACK_COLUMNS = arrayOf(
+                      "sticker_pack_identifier", "sticker_pack_name", "sticker_pack_publisher",
+                      "sticker_pack_icon", "android_play_store_link", "ios_app_download_link",
+                      "sticker_pack_publisher_email", "sticker_pack_publisher_website",
+                      "privacy_policy_website", "license_agreement_website",
+                      "image_data_version", "whatsapp_will_not_cache_stickers", "animated_sticker_pack"
+                  )
+                  private val STICKER_COLUMNS = arrayOf(
+                      "sticker_file_name", "sticker_emoji", "sticker_accessibility_text"
+                  )
+              }
+
+              private val matcher = UriMatcher(UriMatcher.NO_MATCH)
+              private lateinit var repo: StickerRepository
+
+              override fun onCreate(): Boolean {
+                  val ctx = context ?: return false
+                  repo = StickerRepository(ctx)
+                  val authority = BuildConfig.CONTENT_PROVIDER_AUTHORITY
+                  matcher.addURI(authority, METADATA, CODE_METADATA)
+                  matcher.addURI(authority, "$METADATA/*", CODE_METADATA_SINGLE)
+                  matcher.addURI(authority, "$STICKERS/*", CODE_STICKERS)
+                  matcher.addURI(authority, "$STICKERS_ASSET/*/*", CODE_ASSET)
+                  return true
+              }
+
+              override fun query(
+                  uri: Uri, projection: Array<out String>?, selection: String?,
+                  selectionArgs: Array<out String>?, sortOrder: String?
+              ): Cursor? {
+                  return when (matcher.match(uri)) {
+                      CODE_METADATA -> buildPacksCursor(repo.loadPacks())
+                      CODE_METADATA_SINGLE -> buildPacksCursor(repo.loadPacks().filter { it.identifier == uri.lastPathSegment })
+                      CODE_STICKERS -> {
+                          val pack = repo.loadPacks().find { it.identifier == uri.lastPathSegment }
+                          val cursor = MatrixCursor(STICKER_COLUMNS)
+                          pack?.stickers?.forEach { s ->
+                              cursor.addRow(arrayOf(s.imageFileName, s.emojis.joinToString(","), s.accessibilityText))
+                          }
+                          cursor
+                      }
+                      else -> null
+                  }
+              }
+
+              private fun buildPacksCursor(packs: List<StickerPack>): Cursor {
+                  val cursor = MatrixCursor(PACK_COLUMNS)
+                  packs.forEach { p ->
+                      cursor.addRow(arrayOf(
+                          p.identifier, p.name, p.publisher, p.trayImageFile,
+                          "", "", "", "", "", "", p.imageDataVersion.toString(), 1, 0
+                      ))
+                  }
+                  return cursor
+              }
+
+              override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor? {
+                  if (matcher.match(uri) != CODE_ASSET) return null
+                  val segments = uri.pathSegments
+                  if (segments.size < 3) return null
+                  val file = repo.getStickerFile(segments[1], segments[2])
+                  if (!file.exists()) return null
+                  val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                  return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+              }
+
+              override fun getType(uri: Uri): String? {
+                  val authority = BuildConfig.CONTENT_PROVIDER_AUTHORITY
+                  return when (matcher.match(uri)) {
+                      CODE_METADATA -> "vnd.android.cursor.dir/vnd.$authority.$METADATA"
+                      CODE_METADATA_SINGLE -> "vnd.android.cursor.item/vnd.$authority.$METADATA"
+                      CODE_STICKERS -> "vnd.android.cursor.dir/vnd.$authority.$STICKERS"
+                      CODE_ASSET -> if (uri.lastPathSegment?.endsWith(".png") == true) "image/png" else "image/webp"
+                      else -> null
+                  }
+              }
+
+              override fun insert(uri: Uri, values: ContentValues?) = null
+              override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+              override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+          }
+          EOF
+
+          cat << 'EOF' > _build/app/src/main/java/com/yourname/stickermaker/MainActivity.kt
+          package com.yourname.stickermaker
+
+          import android.content.ActivityNotFoundException
+          import android.content.Intent
+          import android.graphics.Bitmap
+          import android.os.Bundle
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.PickVisualMediaRequest
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.Image
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.LazyRow
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.unit.dp
+          import coil.compose.AsyncImage
+          import kotlinx.coroutines.launch
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val repo = StickerRepository(this)
+                  val processor = StickerProcessor(this)
+                  setContent {
+                      MaterialTheme {
+                          StickerMakerApp(repo, processor) { pack -> exportToWhatsApp(pack) }
+                      }
+                  }
+              }
+
+              private fun exportToWhatsApp(pack: StickerPack) {
+                  val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
+                      putExtra("sticker_pack_id", pack.identifier)
+                      putExtra("sticker_pack_authority", BuildConfig.CONTENT_PROVIDER_AUTHORITY)
+                      putExtra("sticker_pack_name", pack.name)
+                  }
+                  try {
+                      startActivity(intent)
+                  } catch (_: ActivityNotFoundException) {
+                      Toast.makeText(this, "WhatsApp is not installed.", Toast.LENGTH_LONG).show()
+                  }
+              }
+          }
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          fun StickerMakerApp(
+              repo: StickerRepository,
+              processor: StickerProcessor,
+              onExportWhatsApp: (StickerPack) -> Unit
+          ) {
+              
