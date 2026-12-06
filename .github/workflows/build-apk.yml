@@ -443,4 +443,188 @@ jobs:
               processor: StickerProcessor,
               onExportWhatsApp: (StickerPack) -> Unit
           ) {
+                        val context = LocalContext.current
+              val scope = rememberCoroutineScope()
+              var packs by remember { mutableStateOf(repo.loadPacks().toList()) }
+              var activePackId by remember { mutableStateOf<String?>(null) }
+              var showNewPackDialog by remember { mutableStateOf(false) }
+
+              var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
+              var cutoutBitmap by remember { mutableStateOf<Bitmap?>(null) }
+              var removeBg by remember { mutableStateOf(true) }
+              var caption by remember { mutableStateOf("") }
+              var isProcessing by remember { mutableStateOf(false) }
+
+              val photoPicker = rememberLauncherForActivityResult(
+                  ActivityResultContracts.PickVisualMedia()
+              ) { uri ->
+                  if (uri != null) {
+                      scope.launch {
+                          isProcessing = true
+                          val bmp = processor.loadBitmapFromUri(uri)
+                          rawBitmap = bmp
+                          cutoutBitmap = bmp?.let { processor.removeBackground(it) }
+                          caption = ""
+                          isProcessing = false
+                      }
+                  }
+              }
+
+              Scaffold(
+                  topBar = { TopAppBar(title = { Text("Sticker Maker") }) },
+                  floatingActionButton = {
+                      if (rawBitmap == null) {
+                          FloatingActionButton(onClick = { showNewPackDialog = true }) {
+                              Text("+ Pack", modifier = Modifier.padding(horizontal = 12.dp))
+                          }
+                      }
+                  }
+              ) { padding ->
+                  Box(Modifier.padding(padding).fillMaxSize()) {
+                      if (rawBitmap != null) {
+                          val baseBmp = if (removeBg) (cutoutBitmap ?: rawBitmap!!) else rawBitmap!!
+                          val preview = remember(baseBmp, caption) {
+                              processor.renderStickerBitmap(baseBmp, caption)
+                          }
+                          Column(
+                              Modifier.fillMaxSize().padding(16.dp),
+                              horizontalAlignment = Alignment.CenterHorizontally,
+                              verticalArrangement = Arrangement.spacedBy(12.dp)
+                          ) {
+                              Image(
+                                  bitmap = preview.asImageBitmap(),
+                                  contentDescription = "Sticker preview",
+                                  modifier = Modifier.size(260.dp).background(Color(0xFFE0E0E0))
+                              )
+                              Row(verticalAlignment = Alignment.CenterVertically) {
+                                  Text("Auto Remove Background")
+                                  Spacer(Modifier.width(8.dp))
+                                  Switch(checked = removeBg, onCheckedChange = { removeBg = it })
+                              }
+                              OutlinedTextField(
+                                  value = caption,
+                                  onValueChange = { caption = it },
+                                  label = { Text("Caption (optional)") },
+                                  singleLine = true,
+                                  modifier = Modifier.fillMaxWidth()
+                              )
+                              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                  OutlinedButton(onClick = { rawBitmap = null; cutoutBitmap = null }) {
+                                      Text("Cancel")
+                                  }
+                                  Button(onClick = {
+                                      val packId = activePackId ?: return@Button
+                                      val fileName = "sticker_${System.currentTimeMillis()}.webp"
+                                      processor.saveWebPSticker(preview, repo.getStickerFile(packId, fileName))
+                                      val trayFile = repo.getStickerFile(packId, "tray.png")
+                                      if (!trayFile.exists()) processor.saveTrayIcon(preview, trayFile)
+                                      repo.addStickerToPack(packId, fileName)
+                                      packs = repo.loadPacks().toList()
+                                      rawBitmap = null
+                                      cutoutBitmap = null
+                                      Toast.makeText(context, "Sticker saved!", Toast.LENGTH_SHORT).show()
+                                  }) { Text("Save Sticker") }
+                              }
+                          }
+                      } else {
+                          if (packs.isEmpty()) {
+                              Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                  Text("Tap '+ Pack' to create your first sticker pack.")
+                              }
+                          } else {
+                              LazyColumn(
+                                  contentPadding = PaddingValues(16.dp),
+                                  verticalArrangement = Arrangement.spacedBy(12.dp)
+                              ) {
+                                  items(packs, key = { it.identifier }) { pack ->
+                                      Card(Modifier.fillMaxWidth()) {
+                                          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                              Text(pack.name, style = MaterialTheme.typography.titleMedium)
+                                              Text("${pack.stickers.size}/30 stickers • ${pack.publisher}", style = MaterialTheme.typography.bodySmall)
+                                              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                  items(pack.stickers) { sticker ->
+                                                      AsyncImage(
+                                                          model = repo.getStickerFile(pack.identifier, sticker.imageFileName),
+                                                          contentDescription = null,
+                                                          modifier = Modifier.size(64.dp)
+                                                      )
+                                                  }
+                                              }
+                                              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                  OutlinedButton(
+                                                      enabled = pack.stickers.size < 30,
+                                                      onClick = {
+                                                          activePackId = pack.identifier
+                                                          photoPicker.launch(
+                                                              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                          )
+                                                      }
+                                                  ) { Text("+ Add Sticker") }
+                                                  Button(
+                                                      enabled = pack.stickers.size >= 3,
+                                                      onClick = { onExportWhatsApp(pack) }
+                                                  ) { Text("Add to WhatsApp") }
+                                              }
+                                              if (pack.stickers.size < 3) {
+                                                  Text("Add at least 3 stickers to export to WhatsApp.", style = MaterialTheme.typography.labelSmall)
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                      if (isProcessing) {
+                          Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                              CircularProgressIndicator()
+                          }
+                      }
+                  }
+              }
+
+              if (showNewPackDialog) {
+                  var packName by remember { mutableStateOf("") }
+                  var publisher by remember { mutableStateOf("") }
+                  AlertDialog(
+                      onDismissRequest = { showNewPackDialog = false },
+                      title = { Text("New Sticker Pack") },
+                      text = {
+                          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              OutlinedTextField(value = packName, onValueChange = { packName = it }, label = { Text("Pack Name") })
+                              OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text("Creator Name") })
+                          }
+                      },
+                      confirmButton = {
+                          Button(onClick = {
+                              repo.createPack(packName, publisher)
+                              packs = repo.loadPacks().toList()
+                              showNewPackDialog = false
+                          }) { Text("Create") }
+                      },
+                      dismissButton = {
+                          TextButton(onClick = { showNewPackDialog = false }) { Text("Cancel") }
+                      }
+                  )
+              }
+          }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: _build
+        run: gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticker-maker-apk
+          path: _build/app/build/outputs/apk/debug/app-debug.apk
+
               
